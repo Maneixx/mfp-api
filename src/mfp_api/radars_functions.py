@@ -3,8 +3,28 @@ import pandas as pd
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_MOL_TFIDF_PATH = BASE_DIR / "data" / "tfidf_mol.parquet"
-DEFAULT_DESC_TFIDF_PATH = BASE_DIR / "data" / "tfidf_desc.parquet"
+DATA_DIR = BASE_DIR / "data"
+
+DEFAULT_MOL_TFIDF_PATH = DATA_DIR / "tfidf_mol.parquet"
+DEFAULT_DESC_TFIDF_PATH = DATA_DIR / "tfidf_desc.parquet"
+DEFAULT_MOL_ID_TO_NAME_PATH = DATA_DIR / "mol_id_to_name.json"
+DEFAULT_ING_NAME_TO_ID_PATH = DATA_DIR / "ing_name_to_id.json"
+
+
+def load_ing_name_to_id(
+    path: Path | str = DEFAULT_ING_NAME_TO_ID_PATH,
+) -> dict[str, int]:
+    """Load {ingredient_name: 0-based index} mapping from data/ing_name_to_id.json."""
+    with open(path, encoding="utf-8") as f:
+        return {str(k): int(v) for k, v in json.load(f).items()}
+
+
+def load_mol_id_to_name(
+    path: Path | str = DEFAULT_MOL_ID_TO_NAME_PATH,
+) -> dict[int, str]:
+    """Load {pubchem_id: molecule_name} mapping from data/mol_id_to_name.json."""
+    with open(path, encoding="utf-8") as f:
+        return {int(k): v for k, v in json.load(f).items()}
 
 
 def load_tfidf_dfs(
@@ -144,17 +164,8 @@ mol_radar_df = get_tfidf_mol_weights(
     ingredient_1="Strawberry",
     ingredient_2="Dark Chocolate",
     ing_name_to_id=ing_name_to_id,
-    n_mol=6,
     mol_id_to_name=mol_id_to_name,
-)
-
-
-desc_radar_df = get_tfidf_desc_weights(
-    tfidf_desc_df=tfidf_desc_df,
-    ingredient_1="Strawberry",
-    ingredient_2="Dark Chocolate",
-    ing_name_to_id=ing_name_to_id,
-    n_desc=6,
+    n_mol=6,
 )
 
 """
