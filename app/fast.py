@@ -2,6 +2,7 @@
 FastAPI application for serving the molecular food pairing project.
 """
 import os
+import json
 import pandas as pd
 from pathlib import Path
 from fastapi import FastAPI
@@ -34,8 +35,13 @@ def pick_category(category: str,
                   df_path: str | Path = DEFAULT_DF_PATH,
                   desc_cache_path: str | Path = DEFAULT_DESC_CACHE):
     df_clean, _, _ = load_data(Path(df_path), Path(desc_cache_path))
-    filtered_df = df_clean[df_clean["category"] == category]
-    return filtered_df.to_dict(orient="records")
+    ingredients = (
+        df_clean.loc[df_clean["category"] == category, "ingredient_name"]
+        .dropna()
+        .unique()
+        .tolist()
+    )
+    return {"ingredients": ingredients}
 
 # en entrée : un ingredient, en sortie : le top5
 @app.get("/top_pairing")
