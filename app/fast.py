@@ -135,6 +135,7 @@ def get_radars(
     }
 
 
+# score classic/ exotic : si > 0 classique, si < 0 exotic
 @app.get("/exotic")
 def exotic_score(ingredient_1: str, ingredient_2: str):
     ing_name_to_id, _, _, _ = get_radar_resources()
@@ -147,11 +148,7 @@ def exotic_score(ingredient_1: str, ingredient_2: str):
         dict_ing_name_to_id=ing_name_to_id,
     )
 
-    if score < 0:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Invalid or unknown ingredient pair: '{ingredient_1}' / '{ingredient_2}'.",
-        )
+
 
     return {
         "ingredient_1": ingredient_1,
