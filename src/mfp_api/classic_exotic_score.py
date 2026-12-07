@@ -1,40 +1,81 @@
 import numpy as np
 import pandas as pd
 from pathlib import Path
+import ast
+import json
+
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE_DIR / "data"
 
 
 #This function generate y_true, the ingredients x ingredients DataFrame with NPMI scores from recipes
+
 def build_ing_x_ing_from_top_pairing(
     mfp_ingredients_df: pd.DataFrame,
     id_col: str = "entity_id",
     pairings_col: str = "top_pairings",
 ) -> pd.DataFrame:
-
-    """
-    Build an ingredients x ingredients matrix from the column 'top_pairings' of the
-    mfp_ingredients_df with NPMI scores for each ingredients pairs.
-    This df is called the anwer key matrix or y_true in subsequent functions.
-    """
     n = len(mfp_ingredients_df)
-    # 1. Map each entity_id (1..600) to its 0-based matrix index (0..599)
     id_to_idx = {eid: idx for idx, eid in enumerate(mfp_ingredients_df[id_col])}
-
-    # 2. Initialize an empty (N, N) grid of zeros
     y_true = np.zeros((n, n), dtype=np.float32)
 
-    # 3. Fill cell (i, j) with the shrunk NPMI score from top_pairings
     for i, pairs in enumerate(mfp_ingredients_df[pairings_col]):
-        if pairs is None:
+        if pairs is None or (isinstance(pairs, float) and pd.isna(pairs)):
             continue
-        for partner_id, shrunk_npmi in pairs:
+
+        # 1. Si Parquet/load_data a sérialisé la liste en texte (JSON ou repr Python)
+        if isinstance(pairs, str):
+            pairs = pairs.strip()
+            if not pairs:
+                continue
+            try:
+                pairs = json.loads(pairs)
+            except json.JSONDecodeError:
+                pairs = ast.literal_eval(pairs)
+
+        # 2. Extraction selon que chaque élément est un tuple/liste ou un dict
+        for item in pairs:
+            if isinstance(item, dict):
+                vals = list(item.values())
+                partner_id, shrunk_npmi = vals[0], vals[1]
+            else:
+                partner_id, shrunk_npmi = item[0], item[1]
+
             j = id_to_idx.get(partner_id)
             if j is not None and i != j:
                 y_true[i, j] = max(0.0, float(shrunk_npmi))
 
     return pd.DataFrame(y_true)
+
+# def build_ing_x_ing_from_top_pairing(
+#     mfp_ingredients_df: pd.DataFrame,
+#     id_col: str = "entity_id",
+#     pairings_col: str = "top_pairings",
+# ) -> pd.DataFrame:
+
+#     """
+#     Build an ingredients x ingredients matrix from the column 'top_pairings' of the
+#     mfp_ingredients_df with NPMI scores for each ingredients pairs.
+#     This df is called the anwer key matrix or y_true in subsequent functions.
+#     """
+#     n = len(mfp_ingredients_df)
+#     # 1. Map each entity_id (1..600) to its 0-based matrix index (0..599)
+#     id_to_idx = {eid: idx for idx, eid in enumerate(mfp_ingredients_df[id_col])}
+
+#     # 2. Initialize an empty (N, N) grid of zeros
+#     y_true = np.zeros((n, n), dtype=np.float32)
+
+#     # 3. Fill cell (i, j) with the shrunk NPMI score from top_pairings
+#     for i, pairs in enumerate(mfp_ingredients_df[pairings_col]):
+#         if pairs is None:
+#             continue
+#         for partner_id, shrunk_npmi in pairs:
+#             j = id_to_idx.get(partner_id)
+#             if j is not None and i != j:
+#                 y_true[i, j] = max(0.0, float(shrunk_npmi))
+
+#     return pd.DataFrame(y_true)
 
 #This function uses y_true, ingredients name and dictionnary
 # to get classic (->0 or exotic ->1) score
