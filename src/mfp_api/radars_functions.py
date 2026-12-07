@@ -83,8 +83,6 @@ def get_tfidf_mol_weights(
         index=pd.Index(mol_labels, name="pub_chem_id"),
     )
 
-
-
 #Version 2 : change lookup by ingredient name rather than index
 def get_tfidf_desc_weights(
     tfidf_desc_df: pd.DataFrame,
