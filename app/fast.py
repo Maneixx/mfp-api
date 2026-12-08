@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+import numpy as np
 
 from mfp_api.topn_similarities import get_top_n_from_model
 from mfp_api.similarity_model import (
@@ -28,6 +29,11 @@ from mfp_api.classic_exotic_score import (
     find_npmi_pair,
 )
 
+from mfp_api.comp_score import (
+    compute_pairing_metrics,
+    get_S_hybrid,
+)
+
 app = FastAPI()
 
 
@@ -48,7 +54,6 @@ def get_radar_resources():
     )
     return ing_name_to_id, mol_id_to_name, tfidf_mol_df, tfidf_desc_df
 
-
 @lru_cache(maxsize=1)
 def get_npmi_matrix() -> pd.DataFrame:
     # Utilise get_clean_df() si "top_pairings" est conservé par load_data,
@@ -58,6 +63,15 @@ def get_npmi_matrix() -> pd.DataFrame:
         df = pd.read_parquet(DEFAULT_DF_PATH)
     return build_ing_x_ing_from_top_pairing(df)
 
+@lru_cache(maxsize=4)
+def get_cached_hybrid_matrix(alpha: float = 0.5) -> np.ndarray:
+    S_hybrid = get_S_hybrid(alpha=alpha)
+    return np.asarray(S_hybrid)
+
+@lru_cache(maxsize=1)
+def get_lower_ing_map() -> dict[str, int]:
+    ing_name_to_id, _, _, _ = get_radar_resources()
+    return {k.strip().lower(): v for k, v in ing_name_to_id.items()}
 
 # --- Endpoints ---
 
@@ -135,6 +149,7 @@ def get_radars(
     }
 
 
+# score classic/ exotic : si > 0 classique, si < 0 exotic
 @app.get("/exotic")
 def exotic_score(ingredient_1: str, ingredient_2: str):
     ing_name_to_id, _, _, _ = get_radar_resources()
@@ -147,14 +162,40 @@ def exotic_score(ingredient_1: str, ingredient_2: str):
         dict_ing_name_to_id=ing_name_to_id,
     )
 
-    if score < 0:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Invalid or unknown ingredient pair: '{ingredient_1}' / '{ingredient_2}'.",
-        )
+
 
     return {
         "ingredient_1": ingredient_1,
         "ingredient_2": ingredient_2,
         "npmi_score": score,
+    }
+
+
+# score de proximité chimique
+@app.get("/chem_compatibility_score")
+def compatibility_score(
+    ingredient_1: str,
+    ingredient_2: str,
+    alpha: float = 0.5,
+):
+    S_hybrid = get_cached_hybrid_matrix(alpha=alpha)
+    dict_ing_lower = get_lower_ing_map()
+
+    metrics = compute_pairing_metrics(
+        ingredient1=ingredient_1,
+        ingredient2=ingredient_2,
+        S_hybrid=S_hybrid,
+        dict_ing_name_to_id=dict_ing_lower,
+    )
+
+    if metrics["tier"] == "Unknown Ingredient":
+        raise HTTPException(
+            status_code=404,
+            detail=f"Ingredient '{ingredient_1}' or '{ingredient_2}' not found.",
+        )
+
+    return {
+        "ingredient_1": ingredient_1,
+        "ingredient_2": ingredient_2,
+        **metrics,  # Ajoute directement raw_score, percentile et tier
     }
