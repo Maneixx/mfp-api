@@ -14,9 +14,10 @@ wheels/
 .env.yaml
 .credentials
 secrets.toml
-*.json
+
 
 
 classic_exotic_score_OLD.py
 fast_OLD.py
 data/flav_OLD.parquet
+ing_name_to_id_OLD.json
