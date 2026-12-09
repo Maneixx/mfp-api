@@ -1,6 +1,7 @@
 """
 FastAPI application for serving the molecular food pairing project.
 """
+import json
 from functools import lru_cache
 from pathlib import Path
 import pandas as pd
@@ -25,8 +26,10 @@ from mfp_api.radars_functions import (
     load_tfidf_dfs,
 )
 from mfp_api.classic_exotic_score import (
+    DATA_DIR,
+    ExoticScorer,
     build_ing_x_ing_from_top_pairing,
-    find_npmi_pair,
+    load_recipe_stats,
 )
 
 from mfp_api.comp_score import (
@@ -35,6 +38,14 @@ from mfp_api.comp_score import (
 )
 
 app = FastAPI()
+
+# Meilleurs hyperparamètres trouvés par model_train.py (repo mfp-project) sur les paires d'entraînement
+BEST_PARAMS_PATH = DATA_DIR / "best_params.json"
+BEST_PARAMS = (
+    json.loads(BEST_PARAMS_PATH.read_text())
+    if BEST_PARAMS_PATH.exists()
+    else {"alpha": 0.5, "max_df": 0.5}
+)
 
 
 # --- Ressources mises en cache ---
@@ -64,9 +75,21 @@ def get_npmi_matrix() -> pd.DataFrame:
     return build_ing_x_ing_from_top_pairing(df)
 
 @lru_cache(maxsize=4)
-def get_cached_hybrid_matrix(alpha: float = 0.5) -> np.ndarray:
-    S_hybrid = get_S_hybrid(alpha=alpha)
+def get_cached_hybrid_matrix(alpha: float = BEST_PARAMS["alpha"]) -> np.ndarray:
+    S_hybrid = get_S_hybrid(alpha=alpha, max_df=BEST_PARAMS["max_df"])
     return np.asarray(S_hybrid)
+
+
+@lru_cache(maxsize=1)
+def get_exotic_scorer() -> ExoticScorer:
+    # Compatibilité = similarité hybride avec les meilleurs paramètres ; familiarité = recettes
+    df = get_clean_df().reset_index(drop=True)
+    return ExoticScorer(
+        S_hybrid=get_cached_hybrid_matrix(BEST_PARAMS["alpha"]),
+        stats=load_recipe_stats(),
+        names=df["ingredient_name"],
+        categories=df["category"],
+    )
 
 @lru_cache(maxsize=1)
 def get_lower_ing_map() -> dict[str, int]:
@@ -149,26 +172,27 @@ def get_radars(
     }
 
 
-# score classic/ exotic : si > 0 classique, si < 0 exotic
+# Score classique / exotique : compatibilité chimique vs familiarité dans les recettes
 @app.get("/exotic")
 def exotic_score(ingredient_1: str, ingredient_2: str):
-    ing_name_to_id, _, _, _ = get_radar_resources()
-    y_true = get_npmi_matrix()
-
-    score = find_npmi_pair(
-        ingredient1=ingredient_1,
-        ingredient2=ingredient_2,
-        y_true=y_true,
-        dict_ing_name_to_id=ing_name_to_id,
-    )
-
+    """compatibility (0-100), familiarity (0-100), exotic_score = compatibility - familiarity,
+    et un quadrant : classic, cultural, exotic, unlikely, neutral ou untested."""
+    try:
+        return get_exotic_scorer().score_pair(ingredient_1, ingredient_2)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-    return {
-        "ingredient_1": ingredient_1,
-        "ingredient_2": ingredient_2,
-        "npmi_score": score,
-    }
+# Suggestions exotiques : partenaires compatibles mais rarement cuisinés avec l'ingrédient
+@app.get("/exotic_pairings")
+def exotic_pairings(ingredient: str, k: int = 10):
+    try:
+        pairings = get_exotic_scorer().exotic_pairings(ingredient, k=min(max(k, 1), 50))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    return {"ingredient": ingredient, "exotic_pairings": pairings}
 
 
 # score de proximité chimique
@@ -176,7 +200,7 @@ def exotic_score(ingredient_1: str, ingredient_2: str):
 def compatibility_score(
     ingredient_1: str,
     ingredient_2: str,
-    alpha: float = 0.5,
+    alpha: float = BEST_PARAMS["alpha"],
 ):
     S_hybrid = get_cached_hybrid_matrix(alpha=alpha)
     dict_ing_lower = get_lower_ing_map()
