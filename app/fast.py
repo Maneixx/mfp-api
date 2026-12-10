@@ -110,6 +110,12 @@ def get_categories():
     categories = sorted(df_clean["category"].dropna().unique().tolist())
     return {"categories": categories}
 
+@app.get("/ingredients")
+def get_ingredients():
+    df_clean = get_clean_df()
+    ingredients = sorted(df_clean["ingredient_name"].dropna().unique().tolist())
+    return {"ingredients": ingredients}
+
 
 @app.get("/pick_category")
 def pick_category(category: str):
